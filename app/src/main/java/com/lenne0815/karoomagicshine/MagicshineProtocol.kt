@@ -20,6 +20,7 @@ object MagicshineProtocol {
         return when (module) {
             MagicshineModule.MODULE_1 -> when (normalized) {
                 0 -> "DE14A20101010100000000000000000000BB0DED"
+                10 -> buildBrightnessFrame(module, 10)
                 25 -> "DE14A20101010114000150000000000000BB48ED"
                 50 -> "DE14A2010101013C000150000000000000BB60ED"
                 75 -> buildBrightnessFrame(module, 75)
@@ -27,6 +28,7 @@ object MagicshineProtocol {
             }
             MagicshineModule.MODULE_2 -> when (normalized) {
                 0 -> "DE14A20101010100000000000000000000BB0DED"
+                10 -> buildBrightnessFrame(module, 10)
                 25 -> "DE14A2010200010A010114000000000000BB11ED"
                 50 -> "DE14A2010200010A010132000000000000BB37ED"
                 75 -> buildBrightnessFrame(module, 75)
@@ -67,11 +69,8 @@ object MagicshineProtocol {
     }
 
     fun parseBatteryPercent(frameHex: String): Int? {
-        val clean = frameHex.uppercase()
-        if (!clean.startsWith("DE13B4") || clean.length < 16) return null
-        val payload = clean.removePrefix("DE13B4").dropLast(4)
-        val bytes = payload.chunked(2).mapNotNull { it.toIntOrNull(16) }
-        return bytes.getOrNull(5)?.takeIf { it in 0..100 }
+        val bytes = telemetryFrame(frameHex, 19, 0xB4) ?: return null
+        return bytes[8].takeIf { it in 0..100 }
     }
 
     fun parseBatteryStatus(frameHex: String, lampName: String?): String? {
@@ -92,13 +91,22 @@ object MagicshineProtocol {
     }
 
     fun parseTemperatureCelsius(frameHex: String): Int? {
-        val clean = frameHex.uppercase()
-        if (!clean.startsWith("DE0DB1")) return null
-        val markerIndex = clean.indexOf("1703")
-        if (markerIndex == -1 || clean.length < markerIndex + 6) return null
-        val temperatureHex = clean.substring(markerIndex + 4, markerIndex + 6)
-        val temperature = temperatureHex.toIntOrNull(16) ?: return null
-        return temperature.takeIf { it in 0..120 }
+        val bytes = telemetryFrame(frameHex, 13, 0xB1) ?: return null
+        val magnitude = bytes[8].takeIf { it <= 120 } ?: return null
+        return when (bytes[9]) {
+            0 -> -magnitude
+            1 -> magnitude
+            else -> null
+        }
+    }
+
+    private fun telemetryFrame(hex: String, size: Int, command: Int): List<Int>? {
+        if (hex.length != size * 2 || hex.any { it.digitToIntOrNull(16) == null }) return null
+        val bytes = hex.chunked(2).map { it.toInt(16) }
+        if (bytes[0] != 0xDE || bytes[1] != size || bytes[2] != command ||
+            bytes[3] != 0 || bytes.last() != 0xED) return null
+        val checksum = bytes.subList(1, size - 2).reduce(Int::xor)
+        return bytes.takeIf { it[size - 2] == checksum }
     }
 
     private fun buildModule2Frame(modeCode: Int, value: Int): String {

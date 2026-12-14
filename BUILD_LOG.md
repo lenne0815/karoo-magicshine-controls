@@ -1,5 +1,22 @@
 # Build And Release Verification
 
+## Version 1.2 - 2026-12-14
+
+- Clean build in an isolated directory on the 93 host with the existing Android
+  debug-signing key: `clean testDebugUnitTest lintDebug assembleDebug`.
+- 29 app tests and one BLE probe test passed; no failures or skips. Android
+  lint reported zero errors and 101/13/13 warnings (app/BLE/ANT). The ANT
+  module has no unit tests. CI now runs the same test and lint tasks for all
+  modules instead of checking only the production app.
+- Verified package names and signatures for all three APKs. Main app 1.2/code
+  33, both diagnostic packages 1.2/code 2. Production APK SHA-256:
+  `511f0306f0cf8c173d836971ca232cbd70fd2ceda7c80bdb4f78b88fbc9b9589`.
+- Only the production APK is referenced by the update manifest. The optional
+  diagnostic ZIP contains the BLE and ANT tools, not an app update.
+- README rendered with GitHub Markdown and checked in Playwright at 390 and
+  900 px. No USB Karoo was attached; the native confirmation dialog, remote
+  interaction and lamp response to Preview remain untested on hardware.
+
 ## Version 1.0 - 2026-09-12
 
 - Canonical build host: `192.168.178.93`, repository

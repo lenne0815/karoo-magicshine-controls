@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.ServiceConnection
-import android.os.Build
+import androidx.core.content.ContextCompat
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -55,6 +55,7 @@ class RawAntSniffer(
     private var channelProvider: AntChannelProvider? = null
     private var scanChannel: AntChannel? = null
     private var scanRequested = false
+    private var retryPending = false
 
     private val antServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: android.content.ComponentName?, binder: IBinder?) {
@@ -112,6 +113,7 @@ class RawAntSniffer(
         scanRequested = false
         disposed = true
         handler.removeCallbacksAndMessages(null)
+        retryPending = false
         closeScanChannel()
         if (antServiceBound) {
             runCatching { appContext.unbindService(antServiceConnection) }
@@ -136,11 +138,13 @@ class RawAntSniffer(
     }
 
     private fun scheduleRetry() {
-        if (disposed || !scanRequested) {
+        if (disposed || !scanRequested || retryPending) {
             return
         }
+        retryPending = true
         val jitter = (RETRY_MS * (1.0 + Math.random())).roundToInt().toLong()
         handler.postDelayed({
+            retryPending = false
             if (!antServiceBound) {
                 bindAntService()
             }
@@ -166,6 +170,7 @@ class RawAntSniffer(
             assignment.enableBackgroundScanning()
 
             val channel = provider.acquireChannel(appContext, PredefinedNetwork.ANT_PLUS, capabilities)
+            scanChannel = channel
             channel.setChannelEventHandler(channelEventHandler)
             channel.assign(ChannelType.SLAVE_RECEIVE_ONLY, assignment)
             channel.setRfFrequency(RF_FREQUENCY_ANT_PLUS)
@@ -173,7 +178,6 @@ class RawAntSniffer(
             channel.setAdapterWideLibConfig(LIB_CONFIG)
             channel.setChannelId(ChannelId(0, 0, 0))
             channel.open()
-            scanChannel = channel
             line("ANT+ background scan opened on RF=$RF_FREQUENCY_ANT_PLUS")
         }.onFailure { throwable ->
             line("Unable to open ANT+ scan channel: ${throwable.message}")
@@ -275,12 +279,8 @@ class RawAntSniffer(
             return
         }
         val filter = IntentFilter(AntChannelProvider.ACTION_CHANNEL_PROVIDER_STATE_CHANGED)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            appContext.registerReceiver(providerStateReceiver, filter, Context.RECEIVER_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            appContext.registerReceiver(providerStateReceiver, filter)
-        }
+        // The channel provider lives in the separate ANT service package.
+        ContextCompat.registerReceiver(appContext, providerStateReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
         receiverRegistered = true
     }
 

@@ -5,5 +5,7 @@
 output/
 .gradle/
 app/build/
+magicshine-sniffer/build/
+sram-sniffer/build/
 LOCAL_SESSION_NOTES.md
 DEPLOY_NOTES.md

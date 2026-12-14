@@ -52,10 +52,10 @@ object SharedLightState {
         val lastMode = readMode(prefs.getString(PREF_LAST_MODE, Mode.STEADY.name))
         return Snapshot(
             outputTarget = target,
-            levelPercent = level?.takeIf { it in setOf(25, 50, 75, 100) },
+            levelPercent = level?.takeIf { it in setOf(10, 25, 50, 75, 100) },
             mode = if (target == OutputTarget.OFF) Mode.STEADY else mode,
             lastOnTarget = if (lastTarget == OutputTarget.OFF) OutputTarget.LOW else lastTarget,
-            lastOnLevelPercent = lastLevel?.takeIf { it in setOf(25, 50, 75, 100) } ?: 100,
+            lastOnLevelPercent = lastLevel?.takeIf { it in setOf(10, 25, 50, 75, 100) } ?: 100,
             lastOnMode = lastMode,
         )
     }

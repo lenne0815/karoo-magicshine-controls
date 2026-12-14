@@ -11,6 +11,8 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import android.util.Log
 import com.lenne0815.karoomagicshine.BuildConfig
+import com.lenne0815.karoomagicshine.MagicshineModule
+import com.lenne0815.karoomagicshine.MagicshineProtocol
 import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.extension.DataTypeImpl
 import io.hammerhead.karooext.extension.KarooExtension
@@ -173,12 +175,18 @@ class MagicshineKarooExtension : KarooExtension("karoo-magicshine-controls", Bui
     }
 
     override fun onBonusAction(actionId: String) {
-        when (MagicshineAction.fromActionId(actionId)) {
-            MagicshineAction.OFF -> lightService?.send("DE14A20101010100000000000000000000BB0DED")
-            MagicshineAction.LEVEL_10 -> lightService?.send("DE14A2010101010A000000000000000000BB07ED")
-            MagicshineAction.LEVEL_100 -> lightService?.send("DE14A20101010160000000000000000000BB6DED")
-            null -> Unit
+        val service = lightService ?: return
+        if (service.currentPreferredAddress() == null) return
+        val level = when (MagicshineAction.fromActionId(actionId)) {
+            MagicshineAction.OFF -> 0
+            MagicshineAction.LEVEL_10 -> 10
+            MagicshineAction.LEVEL_100 -> 100
+            null -> return
         }
+        service.stopRepeatingCommand()
+        val target = if (level == 0) SharedLightState.OutputTarget.OFF else SharedLightState.OutputTarget.LOW
+        SharedLightState.set(this, target, level.takeIf { it > 0 })
+        service.send(MagicshineProtocol.buildPresetFrame(MagicshineModule.MODULE_1, level))
     }
 
     private fun createLifecycleHandler(service: MagicshineControlService): LightLifecycleHandler =

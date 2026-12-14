@@ -2,6 +2,7 @@ package com.lenne0815.magicshinesniffer
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.os.Build
@@ -87,7 +88,7 @@ class MainActivity : Activity() {
         root.addView(buttonRow("CONNECT", "DISCONNECT", "MARK CURRENT"))
         root.addView(buttonRow("A1 TEMP", "A4 CANDIDATE", "SUPPORT SWEEP"))
         root.addView(buttonRow("AB", "AC", "AD"))
-        root.addView(buttonRow("POLL A4", "STOP POLL", "OFFICIAL BURST"))
+        root.addView(buttonRow("POLL A4", "STOP POLL", "PREVIEW CC"))
         root.addView(buttonRow("A5 PROFILES", "A9 RUNTIME", "GATT READS"))
         root.addView(buttonRow("DRAIN 100%", "STOP POLL", "MARK CURRENT"))
 
@@ -131,11 +132,25 @@ class MainActivity : Activity() {
             "AD" -> sniffer.send(label, MagicshineBleSniffer.QUERY_AD)
             "POLL A4" -> sniffer.startBatteryPolling()
             "STOP POLL" -> sniffer.stopPolling()
-            "OFFICIAL BURST" -> sniffer.runOfficialSequence()
             "A5 PROFILES" -> sniffer.send(label, MagicshineBleSniffer.QUERY_PROFILES)
             "A9 RUNTIME" -> sniffer.send(label, MagicshineBleSniffer.QUERY_ENDURANCE)
             "GATT READS" -> sniffer.runGattSurvey()
-            "DRAIN 100%" -> sniffer.startFullPowerDischarge()
+            "PREVIEW CC", "DRAIN 100%" -> {
+                val drain = label == "DRAIN 100%"
+                sniffer.confirmWrite(drain) { address, send ->
+                    val warning = if (drain) {
+                        "Full power until empty. Changes a stored gear. Stop Poll does not turn off the light."
+                    } else {
+                        "Experimental low-beam flash. It may keep flashing or change your profile. No automatic restore. Test off the bike."
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle(label)
+                        .setMessage("$address\n\n$warning")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Send") { _, _ -> send() }
+                        .show()
+                }
+            }
         }
     }
 

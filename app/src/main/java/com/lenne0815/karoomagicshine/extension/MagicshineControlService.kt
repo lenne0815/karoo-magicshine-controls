@@ -23,6 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.cancel
 import java.util.concurrent.CopyOnWriteArraySet
 
@@ -51,7 +52,6 @@ class MagicshineControlService : Service() {
         private const val UI_RETRY_ATTEMPTS = 3
         private const val UI_RETRY_CONNECT_WAIT_MS = 4_000L
         private const val UI_RETRY_POLL_MS = 100L
-        private const val RIDE_FLASH_DURATION_MS = 2_000L
         const val ACTION_TOGGLE_100 = "com.lenne0815.karoomagicshine.action.TOGGLE_100"
         const val ACTION_FLASH = "com.lenne0815.karoomagicshine.action.FLASH"
         const val ACTION_RETRY_CONNECT = "com.lenne0815.karoomagicshine.action.RETRY_CONNECT"
@@ -331,7 +331,7 @@ class MagicshineControlService : Service() {
         }
 
         val previousState = SharedLightState.get(this)
-        pendingFlashJob = scope.launch {
+        pendingFlashJob = scope.launch(Dispatchers.Main) {
             if (!controller.hasLiveConnection() && !controller.hasConnectInFlight()) {
                 controller.connect()
             }
@@ -340,16 +340,14 @@ class MagicshineControlService : Service() {
                 return@launch
             }
 
-            val flashModule = moduleFor(previousState.outputTarget, previousState.lastOnTarget)
-            val flashFrame = MagicshineProtocol.buildModeFrame(flashModule, com.lenne0815.karoomagicshine.MagicshineMode.BLITZ)
+            val session = controller.liveSession() ?: return@launch
             controller.stopRepeatingCommand()
-            // Count the flash duration from the first completed write, not BLE startup.
-            if (!controller.startRepeatingCommand(flashFrame, 1_500L).await()) return@launch
-            RideFieldState.startFlash(this@MagicshineControlService, RIDE_FLASH_DURATION_MS)
-            delay(RIDE_FLASH_DURATION_MS)
-            controller.stopRepeatingCommand()
-            restoreLightState(previousState)
-            RideFieldState.stopFlash(this@MagicshineControlService)
+            runRideFlash(
+                previousState, session,
+                write = { frame -> withContext(Dispatchers.IO) { controller.writeInSession(session, frame) } },
+                onStarted = { RideFieldState.startFlash(this@MagicshineControlService, RIDE_FLASH_DURATION_MS) },
+                resumeMode = { controller.startRepeatingCommand(it, session = session) },
+            )
         }.also { job ->
             job.invokeOnCompletion {
                 if (pendingFlashJob === job) {
@@ -358,35 +356,6 @@ class MagicshineControlService : Service() {
                 }
             }
         }
-    }
-
-    private fun restoreLightState(snapshot: SharedLightState.Snapshot) {
-        if (snapshot.outputTarget == SharedLightState.OutputTarget.OFF) {
-            controller.send(MagicshineProtocol.buildPresetFrame(MagicshineModule.MODULE_1, 0))
-            controller.send(MagicshineProtocol.buildPresetFrame(MagicshineModule.MODULE_2, 0))
-            return
-        }
-
-        val module = moduleFor(snapshot.outputTarget, snapshot.lastOnTarget)
-        val mode = when (snapshot.mode) {
-            SharedLightState.Mode.STEADY -> null
-            SharedLightState.Mode.SOS -> com.lenne0815.karoomagicshine.MagicshineMode.SOS
-            SharedLightState.Mode.BLITZ -> com.lenne0815.karoomagicshine.MagicshineMode.BLITZ
-        }
-        if (mode == null) {
-            controller.send(MagicshineProtocol.buildPresetFrame(module, snapshot.levelPercent ?: 100))
-        } else {
-            controller.startRepeatingCommand(MagicshineProtocol.buildModeFrame(module, mode), 1_500L)
-        }
-    }
-
-    private fun moduleFor(
-        outputTarget: SharedLightState.OutputTarget,
-        fallbackTarget: SharedLightState.OutputTarget,
-    ): MagicshineModule = when (if (outputTarget == SharedLightState.OutputTarget.OFF) fallbackTarget else outputTarget) {
-        SharedLightState.OutputTarget.HIGH -> MagicshineModule.MODULE_2
-        SharedLightState.OutputTarget.LOW,
-        SharedLightState.OutputTarget.OFF -> MagicshineModule.MODULE_1
     }
 
     private fun cancelRideFlash() {

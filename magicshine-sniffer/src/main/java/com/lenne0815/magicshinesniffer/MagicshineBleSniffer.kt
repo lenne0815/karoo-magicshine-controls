@@ -46,8 +46,6 @@ class MagicshineBleSniffer(
         const val QUERY_AC = "DE06AC00AAED"
         const val QUERY_AD = "DE06AD00ABED"
         private const val MODULE_2_FULL_POWER = "DE14A2010200010A010164000000000000BB61ED"
-        private const val OFFICIAL_A6 = "DE07A601EF4FED"
-        private const val OFFICIAL_STEADY = "DE14A2010101010A000150000000000000BB56ED"
     }
 
     private val appContext = context.applicationContext
@@ -89,6 +87,7 @@ class MagicshineBleSniffer(
     }
 
     fun disconnect() {
+        connectJob?.cancel()
         stopPolling()
         scope.launch {
             operationMutex.withLock {
@@ -169,18 +168,26 @@ class MagicshineBleSniffer(
         }
     }
 
-    fun runOfficialSequence() {
-        scope.launch {
-            operationMutex.withLock {
-                line("========== OFFICIAL SEQUENCE (changes low beam briefly) ==========")
-                listOf(
-                    "A1" to QUERY_TEMPERATURE,
-                    "A6" to OFFICIAL_A6,
-                    "STEADY LOW" to OFFICIAL_STEADY,
-                    "A4" to QUERY_BATTERY,
-                ).forEach { (label, frame) ->
-                    writeInternal(label, frame)
-                    delay(180)
+    fun confirmWrite(drain: Boolean, confirm: (String, () -> Unit) -> Unit) {
+        val target = peripheral
+        val channel = characteristic
+        if (target == null || channel == null || target.state.value !is ConnectionState.Connected ||
+            notificationJob?.isActive != true) {
+            line("ERROR connect and wait for notifications first")
+            return
+        }
+        confirm(target.address) {
+            stopPolling()
+            scope.launch {
+                operationMutex.withLock {
+                    if (target !== peripheral || channel !== characteristic ||
+                        target.state.value !is ConnectionState.Connected || notificationJob?.isActive != true) {
+                        line("Cancelled: connection changed")
+                    } else if (drain) {
+                        startFullPowerDischarge(target, channel)
+                    } else {
+                        writeInternal("PREVIEW CC / LOW FLASH / 20", PreviewProbe.FRAME)
+                    }
                 }
             }
         }
@@ -191,16 +198,19 @@ class MagicshineBleSniffer(
         pollJob = scope.launch {
             line("POLL A4 every ${POLL_INTERVAL_MS / 1000}s")
             while (true) {
-                operationMutex.withLock { writeInternal("A4 POLL", QUERY_BATTERY) }
+                if (!operationMutex.withLock { writeInternal("A4 POLL", QUERY_BATTERY) }) break
                 delay(POLL_INTERVAL_MS)
             }
         }
     }
 
-    fun startFullPowerDischarge() {
+    private fun startFullPowerDischarge(target: Peripheral, channel: RemoteCharacteristic) {
         stopPolling()
         pollJob = scope.launch {
-            operationMutex.withLock { writeInternal("DRAIN FULL POWER", MODULE_2_FULL_POWER) }
+            operationMutex.withLock {
+                if (target !== peripheral || channel !== characteristic ||
+                    !writeInternal("DRAIN FULL POWER", MODULE_2_FULL_POWER)) return@launch
+            }
             delay(500)
             line("DRAIN TEST A4 every 5s; support telemetry every 60s")
             var pollCount = 0
@@ -278,6 +288,8 @@ class MagicshineBleSniffer(
         val targetChar = awaitCharacteristic(target)
         if (targetChar == null) {
             line("ERROR FFE1/FFE0 characteristic missing")
+            runCatching { target.disconnect() }
+            peripheral = null
             return
         }
         characteristic = targetChar
@@ -306,16 +318,17 @@ class MagicshineBleSniffer(
         }
     }
 
-    private suspend fun writeInternal(label: String, frameHex: String) {
+    private suspend fun writeInternal(label: String, frameHex: String): Boolean {
         val target = peripheral
         val targetChar = characteristic
         if (target?.state?.value !is ConnectionState.Connected || targetChar == null) {
             line("ERROR $label ignored: not connected")
-            return
+            return false
         }
         line("TX $label $frameHex")
-        runCatching { targetChar.write(frameHex.hexToBytes(), WriteType.WITH_RESPONSE) }
+        return runCatching { targetChar.write(frameHex.hexToBytes(), WriteType.WITH_RESPONSE) }
             .onFailure { line("ERROR TX $label ${it::class.java.simpleName}: ${it.message}") }
+            .isSuccess
     }
 
     private fun hasPermissions(): Boolean {

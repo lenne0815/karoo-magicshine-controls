@@ -1,11 +1,11 @@
 {
   "label": "Magicshine Controls",
   "packageName": "com.lenne0815.karoomagicshine",
-  "iconUrl": "https://github.com/lenne0815/karoo-magicshine-controls/releases/download/v1.1/icon.png",
-  "latestApkUrl": "https://github.com/lenne0815/karoo-magicshine-controls/releases/download/v1.1/karoo-magicshine-controls-1.1.apk",
-  "latestVersion": "1.1",
-  "latestVersionCode": 32,
+  "iconUrl": "https://github.com/lenne0815/karoo-magicshine-controls/releases/download/v1.2/icon.png",
+  "latestApkUrl": "https://github.com/lenne0815/karoo-magicshine-controls/releases/download/v1.2/karoo-magicshine-controls-1.2.apk",
+  "latestVersion": "1.2",
+  "latestVersionCode": 33,
   "developer": "Lennart Thomsen",
   "description": "Control a Magicshine light from your Karoo. Switch beams, flash for two seconds or check the lamp battery from your ride page.",
-  "releaseNotes": "Choose Light On/Off, Flash, Light Battery or Open App as separate ride fields, or keep the original four-control strip. Page changes preserve the lamp connection during handoff. Profile previews do not request Bluetooth."
+  "releaseNotes": "Flash restoration stays on the original connection. Karoo bonus actions now update the remembered setting. Invalid battery and temperature replies are ignored. Remote changes are not detected: select your beam on Karoo before using Flash."
 }

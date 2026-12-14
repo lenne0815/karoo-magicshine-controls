@@ -32,7 +32,7 @@ jobs:
         cache-disabled: true
 
     - name: Test, lint, and build installable APKs
-      run: gradle :app:testDebugUnitTest :app:lintDebug assembleDebug --stacktrace -Pgpr.user=${{ github.actor }} -Pgpr.key=${{ secrets.GPR_KEY }}
+      run: gradle testDebugUnitTest lintDebug assembleDebug --stacktrace -Pgpr.user=${{ github.actor }} -Pgpr.key=${{ secrets.GPR_KEY }}
       env:
         GPR_USER: ${{ github.actor }}
         GPR_KEY: ${{ secrets.GPR_KEY }}

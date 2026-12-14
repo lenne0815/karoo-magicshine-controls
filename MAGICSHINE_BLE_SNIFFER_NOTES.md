@@ -1,5 +1,107 @@
 # Magicshine BLE Sniffer Notes
 
+## Preview test (1.2)
+
+The separate BLE Sniffer replaces OFFICIAL BURST with PREVIEW CC. This is
+a bench test, not the two-second ride action. Firmware support, duration and
+effects on stored gears have not been verified. No Preview frame is sent by
+the production app.
+
+1. Record your custom modes and the remote's full cycle first. Use a lamp
+   whose configuration you can restore. Point it away from people.
+2. Disconnect the production and phone apps, connect the sniffer and verify
+   the target address. Set a steady beam with the remote and mark the log.
+3. Tap PREVIEW CC and confirm Send. The sniffer sends one low-beam blink
+   request with brightness byte 20 and flag CC. It sends no follow-up OFF,
+   ADD_UPDATE or reset. Do not rely on the light stopping by itself.
+4. Note whether it blinks, whether the original beam returns, and what the
+   remote does next. Mark the log again, disconnect and check the gear cycle
+   after a power cycle. A write acknowledgement alone is not a successful test.
+5. Turn the lamp off manually when finished. Do not use DRAIN as part of this
+   experiment; it changes a stored gear.
+
+Older sniffer builds still have the destructive A6 burst. Do not use it.
+
+## Official app reinspection (2026-11-15)
+
+See [the detailed source and packet audit](docs/magicshine-official-app-protocol.md).
+Follow-up: downloaded newer `com.zhongben.magicshine` 1.2.6/code 107 from
+APKPure, checked APK signatures and decompiled it. Its legacy EVO code still
+uses A2/BB gear writes and the same B4 battery byte, displayed as a percentage.
+Its richer VeloLink state/preview commands use a different GATT service absent
+from our EVO survey; they are not confirmed usable by our lamp.
+Important new evidence: production A2 frames use the official ADD_UPDATE flag
+(BB), including OFF as a zero-brightness slot-1 write. PREVIEW (CC) exists as a
+separate encoding but is not yet hardware-verified. This gives a second,
+profile-mutation explanation for the remote's unexpected dark gear.
+
+The official 1.2.91 app also distinguishes percentages from High/Middle/Low by
+device name; earlier notes overstated its percentage-display behavior.
+The full B4 capture has no changing data beyond the coarse battery byte.
+The old OFFICIAL BURST contained A6, which deletes custom gears.
+
+## FLASH and physical remote: report on 2026-11-15
+
+A user supplied a Reddit screenshot reporting that after using the ride-field
+FLASH, cycling steady modes with the physical remote includes an unexpected
+off state. They also report entering that state when temporary FLASH ends after
+steady lighting, but not when switching between flashing modes. Their follow-up
+specifies double-pressing the remote's circle button to switch mode groups.
+This is a reported hardware symptom, not yet reproduced locally.
+
+Code inspection of v1.1 confirms that:
+
+- FLASH snapshots local SharedPreferences via SharedLightState, not lamp state.
+- Incoming notifications update battery and temperature only. Remote changes
+  cannot refresh the saved beam, brightness or mode.
+- If the saved state is OFF, restoration explicitly sends OFF even if the lamp
+  was turned on independently. This can explain going dark after FLASH, but
+  does not prove the cause of the additional off step in the remote's cycle.
+- Temporary FLASH sends A2 BLITZ frames and restores steady light with another
+  A2 preset frame. Whether these writes also alter the remote's configured
+  mode slots is unconfirmed. Do not describe them as a verified temporary
+  override of the lamp's configuration.
+
+Next capture: record the configured steady/flashing slots and remote cycle
+before FLASH, after FLASH, and after power cycling. Compare starting a mode in
+our app against starting it with the remote. Capture every TX/RX frame, and test
+both low/high beams and steady/flashing starting states. Check whether profile
+queries return anything on the reporter's firmware; A5 produced no reply on
+our previously tested EVO 1700 v1. Do not invent a state query or restoration
+frame without evidence.
+
+No Karoo was attached during this inspection. The Google Photos configuration
+link in the screenshot could not be retrieved through the web tool. No
+production commands or release were changed on the basis of this report.
+
+### Single-field regression comparison
+
+Compared commit de214d7 (before 1.0), v1.0 (e752082) and v1.1 (d6f0c55).
+Both the single FLASH tile and the combined strip bind FlashLightAction,
+which sends the same ACTION_FLASH intent without a layout-specific parameter.
+The flash handler, restore function and callback are byte-for-byte unchanged
+between 1.0 and 1.1. Restore is also unchanged from de214d7.
+
+Version 1.1 changes field visibility handling, not the flash command sequence:
+live FLASH and COMBINED fields both count toward the same connection lifetime;
+editor previews and the standalone APP tile do not. Hiding the last lamp field
+disconnects after 750 ms unless another lamp field appears or the app is active.
+Version 1.0 disconnected immediately. Thus a page without any lamp field can
+still interrupt FLASH, but there is no separate single-FLASH restoration path.
+
+A relevant earlier change is in 1.0: service disconnect() now explicitly saves
+SharedLightState.OFF. Previously it sent OFF to the lamp without clearing the
+saved output state. After a service disconnect, turning the lamp on using the
+remote leaves that saved OFF unchanged. FLASH then snapshots OFF and sends OFF
+on restoration. This is a concrete code path consistent with the report that
+the problem did not happen previously, but it has not been established as the
+reporter's actual sequence. It affects both layouts.
+
+Simply removing the saved-OFF update would restore an inconsistent state after
+disconnect, not provide remote-state synchronization. Confirm this sequence on
+hardware before choosing a correction. This comparison was source-level only;
+no new hardware test or release was performed.
+
 ## Production integration: version 1.0
 
 - Production now sends only A4 (`DE06A400A2ED`) and A1 (`DE06A100A7ED`)
@@ -43,8 +145,8 @@ may connect to the lamp during a capture.
    **DRAIN 100%** sets the tested M2 output to full power, polls A4 every five
    seconds, and records A1/AB/AC support telemetry every minute until disconnect.
 6. Use **SUPPORT SWEEP** to query A1, A4, A5, A9, AB, AC, and AD.
-7. Use **OFFICIAL BURST** only when needed. It repeats the captured official-app
-   sequence and briefly changes the lamp to low steady mode.
+7. For read-only inspection, skip PREVIEW CC and DRAIN. Never use OFFICIAL
+   BURST from older builds.
 8. Pull the newest text file from the app's `files/ble-sniffer/` directory.
 9. Re-enable the released control app after the sniffer disconnects.
 
@@ -99,8 +201,10 @@ supposed battery byte remained fixed. The complete capture is stored at
 
 Magicshine Android app 1.2.91 was decompiled for protocol comparison. Its
 `BatteryInfo` implementation sends A4 and reads `content[4]`, which is the same
-B4 data byte that this project parsed. It therefore repeats the firmware's fixed
-100 value rather than obtaining a second battery measurement.
+B4 data byte that this project parsed. It has no second battery measurement.
+The short initial capture stayed at 100; the subsequent full discharge changed
+to 50 and 30. Reinspection of the UI in November confirmed that this app version
+uses High/Middle/Low except for exact device names M2 and T2.
 
 The official app also defines these read requests:
 
@@ -151,14 +255,16 @@ responses exposes an obvious live percentage in this capture.
 EVO 1700 firmware v1 does not expose an exact, continuously changing battery
 percentage over its available BLE interface. B4 payload byte 5 is live battery
 telemetry, but a complete discharge proves that it is heavily quantized. The
-official app incorrectly presents these coarse values as exact percentages. The
+official 1.2.91 app supports coarse labels; percentage behavior differs by device
+name and must not be generalized to every official app version. The
 official A5/A9 reads, standard Battery Service, alternate readable GATT
 characteristics, and other known query responses provide no better replacement.
 
 The production app must not display B4 as a valid percentage for M2-B0/M2-BO
-lights. It now shows `--%` for this family. Obtaining a useful value requires one
-of the following, neither of which is an exact BLE measurement from current
-firmware:
+lights. Production now shows HIGH/MID/LOW for the confirmed 100/50/30 values,
+and an unavailable indicator for unknown or missing values. Obtaining an exact
+percentage or an estimate beyond these coarse labels would require one of the
+following:
 
 - a calibrated consumption estimator initialized after a confirmed full charge;
 - different lamp firmware that implements changing B4 or BA data;

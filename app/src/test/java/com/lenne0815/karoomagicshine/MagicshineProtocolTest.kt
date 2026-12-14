@@ -14,7 +14,7 @@ class MagicshineProtocolTest {
     fun everyGeneratedControlFrameHasValidLengthAndChecksum() {
         val frames = MagicshineModule.entries.flatMap { module ->
             (0..100).map { MagicshineProtocol.buildBrightnessFrame(module, it) } +
-                listOf(0, 25, 50, 75, 100).map { MagicshineProtocol.buildPresetFrame(module, it) } +
+                listOf(0, 10, 25, 50, 75, 100).map { MagicshineProtocol.buildPresetFrame(module, it) } +
                 MagicshineMode.entries.map { MagicshineProtocol.buildModeFrame(module, it) }
         } + MagicshineProtocol.telemetryRequests
         for (frame in frames) {
@@ -28,6 +28,21 @@ class MagicshineProtocolTest {
     private val highBatteryFrame = "DE13B40000000000640000000000000000C3ED"
     private val midBatteryFrame = "DE13B4000000000032000000000000000095ED"
     private val lowBatteryFrame = "DE13B400000000001E0000000000000000B9ED"
+
+    @Test fun corruptedPacketsCannotRefreshTelemetry() {
+        for (frame in listOf(
+            highBatteryFrame.dropLast(2), highBatteryFrame + "00",
+            highBatteryFrame.replace("64", "32"), highBatteryFrame.replaceFirst("00", "GG"),
+            highBatteryFrame.dropLast(2) + "FF", highBatteryFrame.replace("B400", "B401").replace("C3", "C2"),
+        )) assertNull(frame, MagicshineProtocol.parseBatteryPercent(frame))
+        assertNull(MagicshineProtocol.parseTemperatureCelsius("DE0DB10000111703170101AFED"))
+    }
+
+    @Test fun b1ReadsSignAndFixedTemperatureOffset() {
+        assertEquals(23, MagicshineProtocol.parseTemperatureCelsius("DE0DB10000111703170101AEED"))
+        assertEquals(-23, MagicshineProtocol.parseTemperatureCelsius("DE0DB10000111703170001AFED"))
+        assertEquals(23, MagicshineProtocol.parseTemperatureCelsius("de0db10000111704170101a9ed"))
+    }
 
     @Test
     fun preservesPercentageForDevicesWithContinuousTelemetry() {

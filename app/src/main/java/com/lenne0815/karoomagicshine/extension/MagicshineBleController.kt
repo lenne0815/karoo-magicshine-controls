@@ -11,8 +11,6 @@ import androidx.core.content.ContextCompat
 import com.lenne0815.karoomagicshine.MagicshineProtocol
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -285,22 +283,37 @@ class MagicshineBleController(
         }
     }
 
-    fun startRepeatingCommand(frameHex: String, intervalMs: Long = 1500L): Deferred<Boolean> {
+    internal suspend fun liveSession(): Job? = operationMutex.withLock { connectedSession.activeJob }
+
+    // Never reconnect to replay a delayed FLASH command, even to the same address.
+    internal suspend fun writeInSession(session: Job, frameHex: String): Boolean =
+        operationMutex.withLock {
+            val target = sessionPeripheral ?: return@withLock false
+            if (connectedSession.activeJob !== session || target.address != preferredAddress ||
+                target.state.value !is ConnectionState.Connected) return@withLock false
+            try {
+                writeFrame(target, frameHex)
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Session write failed", error)
+                cleanupAfterConnectionFailure(target)
+                false
+            }
+        }
+
+    fun startRepeatingCommand(frameHex: String, intervalMs: Long = 1500L, session: Job? = null) {
         stopRepeatingCommand()
-        val firstWrite = CompletableDeferred<Boolean>()
         repeatingCommandJob = scope.launch {
             while (true) {
-                val sent = operationMutex.withLock {
+                val sent = if (session != null) writeInSession(session, frameHex) else operationMutex.withLock {
                     sendInternal(frameHex)
                 }
-                firstWrite.complete(sent)
                 if (!sent) break
                 delay(intervalMs)
             }
-        }.also { job ->
-            job.invokeOnCompletion { firstWrite.complete(false) }
         }
-        return firstWrite
     }
 
     fun stopRepeatingCommand() {
@@ -425,7 +438,7 @@ class MagicshineBleController(
     }
 
     private suspend fun awaitTarget(): Peripheral? {
-        var p = preferredPeripheral().also { if (it != null) lastPeripheral = it } ?: lastPeripheral
+        var p = preferredPeripheral().also { if (it != null) lastPeripheral = it }
         if (p?.state?.value is ConnectionState.Connected) return p
         if (!isBluetoothEnabled()) return null
         if (p == null) {
@@ -434,8 +447,8 @@ class MagicshineBleController(
             for (i in 0 until 48) {
                 if (!isBluetoothEnabled()) return null
                 delay(25)
-                p = preferredPeripheral().also { if (it != null) lastPeripheral = it } ?: lastPeripheral
-                if (p?.state?.value is ConnectionState.Connected || p != null) break
+                p = preferredPeripheral().also { if (it != null) lastPeripheral = it }
+                if (p != null) break
                 if (i % 12 == 11) {
                     publishStatus("searching")
                 }
@@ -497,10 +510,10 @@ class MagicshineBleController(
         val servicesFlow = peripheral.services(listOf(targetService))
         var service = servicesFlow.value.firstOrNull()
         if (service == null) {
-            repeat(6) {
+            for (attempt in 1..6) {
                 delay(60)
                 service = servicesFlow.value.firstOrNull()
-                if (service != null) return@repeat
+                if (service != null) break
             }
         }
 
@@ -508,7 +521,7 @@ class MagicshineBleController(
             return null
         }
 
-        val characteristic = service!!.characteristics.firstOrNull { it.uuid == targetChar }
+        val characteristic = service.characteristics.firstOrNull { it.uuid == targetChar }
         if (characteristic == null) {
             return null
         }
@@ -577,7 +590,7 @@ class MagicshineBleController(
         }
     }
 
-    fun isBluetoothEnabled(): Boolean = bluetoothManager?.adapter?.isEnabled == true
+    fun isBluetoothEnabled(): Boolean = hasBlePermissions() && bluetoothManager?.adapter?.isEnabled == true
 
     private fun publishStatus(message: String) {
         val normalized = normalizeStatus(message) ?: return
@@ -647,7 +660,7 @@ class MagicshineBleController(
     fun currentTemperatureStatus(): String = lastPublishedTemperatureStatus ?: "?"
 
     fun hasLiveConnection(): Boolean {
-        val peripheral = preferredPeripheral() ?: lastPeripheral
+        val peripheral = preferredPeripheral()
         return peripheral?.state?.value is ConnectionState.Connected
     }
 
@@ -688,13 +701,6 @@ class MagicshineBleController(
             publishStatus("searching")
             return false
         }
-        val cached = preferredPeripheral().also { if (it != null) lastPeripheral = it } ?: lastPeripheral
-        val isConnected = cached?.state?.value is ConnectionState.Connected
-        if (!isConnected && cached == null) {
-            startDiscovery()
-            startDiscovery(forceRestart = true)
-        }
-
         val target = awaitTarget()
         if (target == null) {
             stopDiscovery()

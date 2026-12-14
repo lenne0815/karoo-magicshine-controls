@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2 - 2026-12-14
+
+- Ride Flash now sends its refresh and restore commands only on the original Bluetooth session. A disconnect cannot trigger a delayed reconnect to replay a setting.
+- Karoo bonus actions now update the remembered light setting, including 10% low beam. Removed duplicate OFF and initial continuous-mode writes.
+- Reject corrupt battery and temperature frames. Read signed temperatures at the protocol offset instead of looking for a model-specific marker.
+- **Remote limitation:** Flash restores the Karoo setting. If a physical remote turned the lamp on while Karoo remembers OFF, Flash may still turn it off. Choose your beam on Karoo before using Flash.
+- **Separate diagnostic app only:** Preview CC sends one experimental low-beam flash command after confirmation. No automatic restore. The profile-clearing Official Burst button is gone.
+- Download `karoo-magicshine-controls-1.2.apk` for the Karoo update (code 33). The optional `diagnostic-sniffers-1.2.zip` is for bench tests only. Preview has not been verified on lamp hardware.
+
 ## 1.1 - 2026-11-13
 
 - Add **Light On/Off**, **Flash**, **Light Battery** and **Open App** as independent ride fields. The existing **Light Controls** strip keeps its original ID and layout.

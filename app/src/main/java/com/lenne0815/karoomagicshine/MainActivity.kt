@@ -212,7 +212,6 @@ class MainActivity : AppCompatActivity() {
             updateOutputControls()
             updateBrightnessControls()
             sendIfPermitted(MagicshineProtocol.buildPresetFrame(MagicshineModule.MODULE_1, 0))
-            sendIfPermitted(MagicshineProtocol.buildPresetFrame(MagicshineModule.MODULE_2, 0))
         }
         updateConnectButton()
         updateOutputControls()
@@ -275,7 +274,7 @@ class MainActivity : AppCompatActivity() {
         controlService?.retryDiscoveryAndConnectFromUi()
     }
 
-    private fun sendIfPermitted(frame: String) {
+    private fun sendIfPermitted(frame: String, repeat: Boolean = false) {
         if (!hasPermissions()) {
             ensurePermissions()
             Toast.makeText(this, "Grant Bluetooth permissions first", Toast.LENGTH_SHORT).show()
@@ -285,7 +284,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Select a lamp first", Toast.LENGTH_SHORT).show()
             return
         }
-        controlService?.send(frame)
+        if (repeat) controlService?.startRepeatingCommand(frame) else controlService?.send(frame)
     }
 
     private fun requiredPermissions(): Array<String> {
@@ -525,8 +524,7 @@ class MainActivity : AppCompatActivity() {
         updateBrightnessControls()
         val module = selectedModule
         val frame = MagicshineProtocol.buildModeFrame(module, mode)
-        sendIfPermitted(frame)
-        controlService?.startRepeatingCommand(frame, 1500L)
+        sendIfPermitted(frame, repeat = true)
     }
 
     private fun resendSelectedLevelForCurrentModule() {

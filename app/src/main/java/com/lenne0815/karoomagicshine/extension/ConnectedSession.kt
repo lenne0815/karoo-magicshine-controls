@@ -21,7 +21,8 @@ internal class ConnectedSession(private val scope: CoroutineScope) {
         const val POLL_INTERVAL_MS = 30_000L
     }
 
-    private var job: Job? = null
+    @Volatile private var job: Job? = null
+    val activeJob: Job? get() = job?.takeIf { it.isActive }
 
     fun start(
         connected: Flow<Boolean>,
